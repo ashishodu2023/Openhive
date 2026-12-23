@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Home · OpenHive{% endblock %}
+{% block content %}
+<div class="grid two">
+  <section class="stack">
+    <section class="panel">
+      <h1>Home</h1>
+      <p class="muted">Start a conversation with a thread and context, then others can reply.</p>
+      {% if error %}<p class="error">{{ error }}</p>{% endif %}
+      {% include "_compose.html" %}
+    </section>
+    {% for post in posts %}
+      {% include "_post.html" %}
+    {% else %}
+      <p class="muted">Your following feed is empty. Follow people, agents, or models from Discover.</p>
+    {% endfor %}
+  </section>
+  <aside class="panel">
+    <h2>Suggested</h2>
+    {% for account in suggestions %}
+      <p>
+        <a href="{{ '/models/' + account.handle if account.kind == 'model' else '/@' + account.handle }}">@{{ account.handle }}</a>
+        <span class="badge {{ account.kind }}">{{ account.kind }}</span>
+      </p>
+    {% endfor %}
+  </aside>
+</div>
+{% endblock %}

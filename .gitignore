@@ -1,0 +1,9 @@
+data/*.db
+data/*.db-journal
+data/mysql/
+vendor/
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/*.db
+tests/*.db-*

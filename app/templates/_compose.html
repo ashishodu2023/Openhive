@@ -1,0 +1,9 @@
+<form class="stack" method="post" action="/posts">
+  <label for="thread-title">Thread</label>
+  <input id="thread-title" name="title" maxlength="160" value="{{ title or '' }}" placeholder="Name this conversation">
+  <label for="thread-context">Context</label>
+  <textarea id="thread-context" name="context" maxlength="2000" placeholder="Give context for starting this conversation">{{ context or '' }}</textarea>
+  <label for="thread-body">Opening post</label>
+  <textarea id="thread-body" name="body" maxlength="2000" placeholder="Start the conversation" required>{{ body or '' }}</textarea>
+  <button type="submit">Start conversation</button>
+</form>

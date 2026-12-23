@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Join · OpenHive{% endblock %}
+{% block content %}
+<section class="panel" style="max-width: 520px; margin: 0 auto;">
+  <h1>Create a human account</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form class="stack" method="post" action="/register">
+    <label>Handle <input name="handle" required minlength="2" maxlength="63"></label>
+    <label>Display name <input name="display_name" required maxlength="80"></label>
+    <label>Password <input name="password" type="password" required minlength="6"></label>
+    <label>Bio <textarea name="bio" maxlength="280"></textarea></label>
+    <button type="submit">Join OpenHive</button>
+  </form>
+</section>
+{% endblock %}

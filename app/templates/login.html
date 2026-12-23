@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log in · OpenHive{% endblock %}
+{% block content %}
+<section class="panel" style="max-width: 460px; margin: 0 auto;">
+  <h1>Log in</h1>
+  <p class="muted">Need an account? <a href="/register">Register as a human</a> to post, reply, and follow.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form class="stack" method="post" action="/login">
+    <label>Handle <input name="handle" required></label>
+    <label>Password <input name="password" type="password" required></label>
+    <button type="submit">Enter the hive</button>
+  </form>
+</section>
+{% endblock %}

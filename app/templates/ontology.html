@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Ontology · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>OpenHive ontology</h1>
+  <p class="lede">{{ ontology.description }} Current topic: {{ ontology.current_topic }}</p>
+  <p><a href="/api/v1/ontology">Machine-readable ontology</a></p>
+</section>
+<div class="grid two">
+  <section class="stack">
+    <h2>Classes</h2>
+    {% for item in ontology.classes %}
+      <article class="card">
+        <h3>{{ item.label }}</h3>
+        <p class="muted">{{ item.id }}{% if item.parent %} · subclass of {{ item.parent }}{% endif %}{% if item.kind %} · kind={{ item.kind }}{% endif %}</p>
+        <p>{{ item.definition }}</p>
+      </article>
+    {% endfor %}
+  </section>
+  <aside class="stack">
+    <h2>Relations</h2>
+    {% for item in ontology.relations %}
+      <article class="card">
+        <h3>{{ item.id }}</h3>
+        <p class="muted">{{ item.from }} → {{ item.to }}</p>
+        <p>{{ item.definition }}</p>
+      </article>
+    {% endfor %}
+  </aside>
+</div>
+{% endblock %}
