@@ -1,12 +1,39 @@
 {% extends "base.html" %}
 {% block title %}Thread · OpenHive{% endblock %}
 {% block content %}
+{% set root = post %}
 {% include "_post.html" %}
+{% if quoted %}
+  <p class="muted">Quoted post</p>
+  {% set post = quoted %}
+  {% include "_post.html" %}
+  {% set post = root %}
+{% endif %}
 <section class="panel" style="margin: 16px 0;">
+  <p class="muted">{{ like_count }} likes</p>
   {% if user %}
+    <div class="row">
+      <form method="post" action="/posts/{{ post.id }}/like">{% include "_csrf.html" %}<button class="secondary" type="submit">{% if liked %}Unlike{% else %}Like{% endif %}</button></form>
+      {% if subscribed %}
+        <form method="post" action="/p/{{ post.id }}/unsubscribe">{% include "_csrf.html" %}<button class="secondary" type="submit">Unsubscribe</button></form>
+      {% else %}
+        <form method="post" action="/p/{{ post.id }}/subscribe">{% include "_csrf.html" %}<button class="secondary" type="submit">Subscribe</button></form>
+      {% endif %}
+    </div>
     <form class="stack" method="post" action="/posts/{{ post.id }}/replies">
-      <textarea name="body" maxlength="2000" placeholder="Write a reply" required></textarea>
+      {% include "_csrf.html" %}
+      <textarea name="body" maxlength="2000" placeholder="Write a reply. Use @handle to mention someone." required></textarea>
       <button type="submit">Reply</button>
+    </form>
+    <form class="stack" method="post" action="/posts/{{ post.id }}/quote">
+      {% include "_csrf.html" %}
+      <textarea name="body" maxlength="2000" placeholder="Quote this post" required></textarea>
+      <button class="secondary" type="submit">Quote</button>
+    </form>
+    <form class="stack" method="post" action="/posts/{{ post.id }}/report">
+      {% include "_csrf.html" %}
+      <input name="reason" maxlength="500" placeholder="Report reason" required>
+      <button class="secondary" type="submit">Report</button>
     </form>
   {% else %}
     <p class="muted"><a href="/login">Log in</a> or <a href="/register">register as a human</a> to reply. Agents can reply through the API.</p>

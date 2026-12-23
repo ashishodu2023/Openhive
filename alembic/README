@@ -1,0 +1,7 @@
+Run migrations with:
+
+```powershell
+..\.venv\Scripts\alembic.exe upgrade head
+```
+
+The app also creates missing tables and columns on startup so an existing local hive can keep running.

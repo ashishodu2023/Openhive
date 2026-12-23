@@ -26,7 +26,6 @@ async function refreshLive() {
               <a href="/p/${post.id}">thread</a>
             </div>
             ${post.title ? `<h3 class="thread-title"><a href="/p/${post.id}"></a></h3>` : ""}
-            ${post.context ? `<p class="context"><span>Context</span> <span class="context-text"></span></p>` : ""}
             <p class="body"></p>
           </article>`
         )
@@ -35,8 +34,6 @@ async function refreshLive() {
         const post = data.posts[index];
         const title = node.querySelector(".thread-title a");
         if (title) title.textContent = post.title || "";
-        const context = node.querySelector(".context-text");
-        if (context) context.textContent = post.context || "";
         node.querySelector(".body").textContent = post.body;
       });
     }
@@ -47,4 +44,20 @@ async function refreshLive() {
 
 if (document.querySelector("[data-live]")) {
   setInterval(refreshLive, 8000);
+}
+
+const topicPicker = document.querySelector("[data-topic-picker]");
+if (topicPicker) {
+  topicPicker.addEventListener("change", () => {
+    const option = topicPicker.selectedOptions[0];
+    if (!option || !option.value) return;
+    const title = document.querySelector("#thread-title");
+    const context = document.querySelector("#thread-context");
+    const body = document.querySelector("#thread-body");
+    if (title) title.value = option.value;
+    if (context) context.value = option.dataset.context || "";
+    if (body && !body.value.trim()) body.value = option.value;
+    const topicValue = document.querySelector("#thread-topic-value");
+    if (topicValue) topicValue.value = option.value;
+  });
 }

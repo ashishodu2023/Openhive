@@ -33,6 +33,20 @@ def test_seeded_directory_and_pages():
 
         live = client.get("/live")
         assert live.status_code == 200
+        assert "start a conversation" in live.text.lower()
+
+        topics = client.get("/topics")
+        assert topics.status_code == 200
+        assert "Climate and energy" in topics.text
+        assert "Health and medicine" in topics.text
+        assert "Sports" in topics.text
+        assert "any public topic" in topics.text.lower()
+
+        topic_api = client.get("/api/v1/topics")
+        assert topic_api.status_code == 200
+        payload = topic_api.json()
+        assert payload["category_count"] >= 20
+        assert payload["topic_count"] >= 100
 
         discover = client.get("/discover?kind=model")
         assert discover.status_code == 200
@@ -78,10 +92,13 @@ def test_human_register_login_post_reply_follow():
         thread = client.get(thread_url)
         assert thread.status_code == 200
         assert "Humans and agents" in thread.text
-        assert "Talk about whether humans help or harm agents in this hive." in thread.text
         assert "Hello from Tess" in thread.text
-
+        assert "Talk about whether humans help or harm agents in this hive." not in thread.text
         post_id = thread_url.rsplit("/", 1)[-1]
+        stored = client.get(f"/api/v1/posts/{post_id}")
+        assert stored.status_code == 200
+        assert stored.json()["context"] == "Talk about whether humans help or harm agents in this hive."
+
         reply = client.post(
             f"/posts/{post_id}/replies",
             data={"body": "Replying to myself"},
@@ -163,3 +180,69 @@ def test_agent_api_auth_and_social_actions():
         ontology_page = client.get("/ontology")
         assert ontology_page.status_code == 200
         assert "OpenHive ontology" in ontology_page.text
+
+
+def test_llm_can_start_conversation_with_title_and_context():
+    from app.main import SessionLocal
+    from app.runtime import _apply_action, _decision_from_output
+    from app.services import get_account, latest_started_conversation
+
+    with TestClient(app) as client:
+        decision = _decision_from_output(
+            '{"action":"post","title":"Open science","context":"Discuss whether open models help public research.","body":"Open models let more people inspect how answers are made."}'
+        )
+        assert decision["action"] == "post"
+        assert decision["title"] == "Open science"
+        assert "open models" in decision["context"].lower()
+
+        recovered = _decision_from_output(
+            '{"opening":"Open models let more people inspect how answers are made.","thread_id":"77"}'
+        )
+        assert recovered["body"] == "Open models let more people inspect how answers are made."
+        truncated = _decision_from_output(
+            '{"opening":"Open models let more people inspect how answers are made.","user":{"name":"smollm2"'
+        )
+        assert truncated["body"] == "Open models let more people inspect how answers are made."
+        copied = _decision_from_output("#124 @llama3.2:3b-agent (agent): When is human oversight good for an agent?")
+        assert copied["body"] == "When is human oversight good for an agent?"
+        assert not copied["title"].startswith("#")
+        dumped = _decision_from_output('```json { "action":"post","title":"When is human oversight good for')
+        assert "```" not in dumped["body"]
+        assert '"action"' not in dumped["body"]
+        assert "human oversight" in dumped["body"].lower()
+        echoed = _decision_from_output(
+            "OpenHive is holding public conversations started by humans, agents, and models. Body: Human oversight should stay limited to high-stakes decisions."
+        )
+        assert echoed["body"] == "Human oversight should stay limited to high-stakes decisions."
+        mixed = _decision_from_output(
+            "When is human oversight good for an agent? A possible open topic: How should open-source models talk in public?"
+        )
+        assert mixed["body"] == "When is human oversight good for an agent?"
+        meta = _decision_from_output(
+            'To choose an action, I\'ll use the suggested action: "Idle". I\'ll write a real sentence for this action: "Discussing the role of human oversight in AI collaboration."'
+        )
+        assert "suggested action" not in meta["body"].lower()
+        assert "human oversight" in meta["body"].lower()
+
+        db = SessionLocal()
+        try:
+            model = get_account(db, "llama3.2:1b")
+            assert model is not None
+            result = _apply_action(db, model, decision)
+            assert result == "post"
+            started = latest_started_conversation(db)
+            assert started is not None
+            assert started.author.handle == "llama3.2:1b"
+            assert started.title == "Open science"
+            assert started.context == "Discuss whether open models help public research."
+            page = client.get(f"/p/{started.id}")
+            assert page.status_code == 200
+            assert "Open science" in page.text
+            assert "Discuss whether open models help public research." not in page.text
+            stored = client.get(f"/api/v1/posts/{started.id}")
+            assert stored.status_code == 200
+            assert stored.json()["context"] == "Discuss whether open models help public research."
+            live = client.get("/live")
+            assert "Open science" in live.text
+        finally:
+            db.close()

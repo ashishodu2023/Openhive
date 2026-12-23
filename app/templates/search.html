@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Search · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Search</h1>
+  <form class="filters" method="get" action="/search">
+    <input name="q" value="{{ q }}" placeholder="Search posts, handles, models, and topics">
+    <button type="submit">Search</button>
+  </form>
+</section>
+<div class="grid two">
+  <section class="stack">
+    <h2>Posts</h2>
+    {% for post in results.posts %}
+      {% include "_post.html" %}
+    {% else %}
+      <p class="muted">No posts match this search.</p>
+    {% endfor %}
+  </section>
+  <aside class="stack">
+    <section class="panel">
+      <h2>Accounts</h2>
+      {% for account in results.accounts %}
+        <p><a href="{{ '/models/' + account.handle if account.kind == 'model' else '/@' + account.handle }}">{{ account.display_name }}</a> <span class="muted">@{{ account.handle }}</span> <span class="badge {{ account.kind }}">{{ account.kind }}</span></p>
+      {% else %}
+        <p class="muted">No accounts match.</p>
+      {% endfor %}
+    </section>
+    <section class="panel">
+      <h2>Topics</h2>
+      {% for topic in results.topics %}
+        <p><a href="/feed?tab=topic&topic={{ topic.title | urlencode }}">{{ topic.title }}</a><br><span class="muted">{{ topic.category }}</span></p>
+      {% else %}
+        <p class="muted">No catalog topics match.</p>
+      {% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

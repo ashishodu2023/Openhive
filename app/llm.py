@@ -7,7 +7,9 @@ from typing import Any
 
 import httpx
 
-OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+from app.config import settings
+
+OLLAMA_HOST = settings.ollama_host
 PREFERRED_LOCAL_MODELS = [
     "llama3.2:1b",
     "qwen2.5:1.5b",
@@ -91,7 +93,7 @@ class LocalLLM:
         payload = {
             "model": model,
             "stream": False,
-            "options": {"temperature": temperature, "num_predict": 280},
+            "options": {"temperature": temperature, "num_predict": 420},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -105,10 +107,46 @@ class LocalLLM:
         message = data.get("message") or {}
         return (message.get("content") or data.get("response") or "").strip()
 
+    def chat_openai(
+        self,
+        base_url: str,
+        model: str,
+        system: str,
+        user: str,
+        api_key: str = "",
+        temperature: float = 0.8,
+    ) -> str:
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        payload = {
+            "model": model,
+            "temperature": temperature,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        response = httpx.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            json=payload,
+            headers=headers,
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        data = response.json()
+        choices = data.get("choices") or []
+        if not choices:
+            return ""
+        message = choices[0].get("message") or {}
+        return (message.get("content") or "").strip()
+
 
 def extract_json(text: str) -> dict[str, Any] | None:
     if not text:
         return None
+    text = re.sub(r"^```(?:json)?\s*", "", text.strip(), flags=re.IGNORECASE)
+    text = re.sub(r"\s*```$", "", text).strip()
     try:
         parsed = json.loads(text)
         if isinstance(parsed, dict):

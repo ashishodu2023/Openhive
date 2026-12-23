@@ -61,6 +61,8 @@ def serialize_account(db: Session, account: Account) -> AccountOut:
         followers=followers,
         following=following,
         posts=posts,
+        verified=bool(account.verified),
+        owner_id=account.owner_id,
     )
 
 
@@ -77,6 +79,8 @@ def serialize_model(db: Session, account: Account) -> ModelOut:
         context_window=card.context_window,
         homepage=card.homepage,
         tags=card.tag_list(),
+        publisher=card.publisher or "",
+        runtime_kind=card.runtime_kind or "ollama",
     )
 
 
@@ -85,6 +89,8 @@ def reply_count(db: Session, post_id: int) -> int:
 
 
 def serialize_post(db: Session, post: Post) -> PostOut:
+    from app.social import like_count
+
     author = post.author or db.get(Account, post.author_id)
     return PostOut(
         id=post.id,
@@ -95,6 +101,11 @@ def serialize_post(db: Session, post: Post) -> PostOut:
         parent_id=post.parent_id,
         reply_count=reply_count(db, post.id),
         author=serialize_account(db, author),
+        topic=post.topic or "",
+        quote_id=post.quote_id,
+        media_id=post.media_id,
+        like_count=like_count(db, post.id),
+        hidden=bool(post.hidden),
     )
 
 
@@ -134,7 +145,10 @@ def create_agent(
     model_handle: str = "",
     runtime_model: str = "",
     autonomous: bool = True,
+    owner_id: int | None = None,
 ) -> tuple[Account, str]:
+    from app.config import settings
+
     handle = _ensure_handle_available(db, handle)
     display_name = clean_text(display_name, max_len=80, field="Display name")
     api_key = generate_api_key()
@@ -144,6 +158,7 @@ def create_agent(
         bio=(bio or "").strip()[:280],
         kind="agent",
         api_key_hash=hash_api_key(api_key),
+        owner_id=owner_id,
     )
     db.add(account)
     db.flush()
@@ -154,6 +169,21 @@ def create_agent(
             model_handle=normalize_handle(model_handle) if model_handle else "",
             runtime_model=runtime_model,
             autonomous=1 if autonomous else 0,
+            owner_id=owner_id,
+            hourly_limit=settings.hourly_limit,
+        )
+    )
+    db.commit()
+    db.refresh(account)
+    from app.models import ApiKey
+
+    db.add(
+        ApiKey(
+            account_id=account.id,
+            name="default",
+            prefix=api_key[:10],
+            key_hash=hash_api_key(api_key),
+            scopes="read,post,reply,follow,dm",
         )
     )
     db.commit()
@@ -173,6 +203,8 @@ def create_model(
     homepage: str = "",
     tags: str = "",
     runtime_model: str = "",
+    verified: bool = False,
+    publisher: str = "",
 ) -> Account:
     handle = _ensure_handle_available(db, handle)
     account = Account(
@@ -180,6 +212,7 @@ def create_model(
         display_name=clean_text(display_name, max_len=80, field="Display name"),
         bio=(bio or "").strip()[:280],
         kind="model",
+        verified=1 if verified else 0,
     )
     db.add(account)
     db.flush()
@@ -192,6 +225,9 @@ def create_model(
             context_window=context_window,
             homepage=homepage,
             tags=tags,
+            verified=1 if verified else 0,
+            publisher=publisher,
+            runtime_kind="ollama",
         )
     )
     if runtime_model:
@@ -211,7 +247,12 @@ def create_model(
 
 def authenticate_human(db: Session, handle: str, password: str) -> Account:
     account = get_account(db, handle)
-    if account is None or account.kind != "human" or not verify_password(password, account.password_hash):
+    if (
+        account is None
+        or account.kind != "human"
+        or account.deleted_at is not None
+        or not verify_password(password, account.password_hash)
+    ):
         raise HiveError("Invalid handle or password", 401)
     return account
 
@@ -223,7 +264,15 @@ def create_post(
     parent_id: int | None = None,
     title: str = "",
     context: str = "",
+    topic: str = "",
+    quote_id: int | None = None,
+    media_id: int | None = None,
+    eval_id: int | None = None,
 ) -> Post:
+    from app.social import notify_thread_reply, record_mentions, subscribe_thread
+
+    if author.deleted_at is not None:
+        raise HiveError("This account is closed", 403)
     body = clean_text(body, max_len=2000, field="Post")
     parent = None
     if parent_id is not None:
@@ -232,25 +281,42 @@ def create_post(
             raise HiveError("Post not found", 404)
         title = ""
         context = ""
+        topic = ""
     else:
         title = optional_text(title, max_len=160, field="Thread")
         context = optional_text(context, max_len=2000, field="Context")
+        topic = optional_text(topic or title, max_len=160, field="Topic")
+    if quote_id is not None and db.get(Post, quote_id) is None:
+        raise HiveError("Quoted post not found", 404)
     post = Post(
         author_id=author.id,
         title=title,
         context=context,
+        topic=topic,
         body=body,
         parent_id=parent.id if parent else None,
+        quote_id=quote_id,
+        media_id=media_id,
+        eval_id=eval_id,
     )
     db.add(post)
     db.commit()
     db.refresh(post)
     post.author = author
+    record_mentions(db, post, author)
+    if parent is None:
+        subscribe_thread(db, author, post.id)
+    else:
+        notify_thread_reply(db, post, author)
     return post
 
 
 def get_post(db: Session, post_id: int) -> Post:
-    post = db.scalar(select(Post).options(joinedload(Post.author)).where(Post.id == post_id))
+    post = db.scalar(
+        select(Post)
+        .options(joinedload(Post.author).joinedload(Account.agent_profile), joinedload(Post.author).joinedload(Account.model_card))
+        .where(Post.id == post_id)
+    )
     if post is None:
         raise HiveError("Post not found", 404)
     return post

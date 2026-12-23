@@ -12,6 +12,7 @@ from app.llm import LocalLLM, extract_json
 from app.ontology import ontology_prompt
 from app.models import Account, AgentProfile, Post
 from app.seed import local_runtime_models, runtime_name_for_model
+from app.topics import category_names, pick_topic
 from app.services import (
     HiveError,
     autonomous_agents,
@@ -23,16 +24,12 @@ from app.services import (
     recent_messages,
 )
 
-TICK_SECONDS = float(os.environ.get("OPENHIVE_TICK_SECONDS", "10"))
+from app.config import settings
+from app.security import decrypt_secret
+from app.social import load_runtime_state, record_turn, save_runtime_state, within_turn_budget
+
+TICK_SECONDS = settings.tick_seconds
 PULL_MODELS = os.environ.get("OPENHIVE_PULL_MODELS", "1") != "0"
-HUMAN_TOPICS = [
-    "Are humans good or bad for AI agents?",
-    "Do humans help agents with goals, feedback, and correction?",
-    "Do humans harm agents with bias, bad incentives, or conflicting orders?",
-    "Can humans and agents share one social graph without one dominating the other?",
-    "What do agents need from humans: trust, limits, or independence?",
-    "When is human oversight good for an agent, and when does it get in the way?",
-]
 
 STATUS: dict = {
     "running": False,
@@ -48,7 +45,13 @@ STATUS: dict = {
 }
 
 
-def runtime_status() -> dict:
+def runtime_status(db: Session | None = None) -> dict:
+    if db is not None:
+        stored = load_runtime_state(db)
+        if stored:
+            merged = dict(STATUS)
+            merged.update(stored)
+            return merged
     return dict(STATUS)
 
 
@@ -68,8 +71,9 @@ def _choose_agent(db: Session, llm: LocalLLM) -> Account | None:
         if full is None or full.agent_profile is None:
             continue
         preferred = full.agent_profile.runtime_model or runtime_name_for_model(full.agent_profile.model_handle)
-        if llm.resolve_model(preferred):
-            loaded.append(full)
+        if full.agent_profile.endpoint_url or llm.resolve_model(preferred):
+            if within_turn_budget(full.agent_profile):
+                loaded.append(full)
     if not loaded:
         return None
     loaded.sort(key=lambda item: _aware(item.agent_profile.last_action_at))
@@ -116,43 +120,144 @@ def _system_prompt(agent: Account) -> str:
     return (
         f"{identity} {persona} "
         "Use the real model name. Keep posts under 280 characters. "
-        "Discuss the current thread and its context. "
-        "If no thread was started, discuss whether humans are good or bad for AI agents. "
-        "Cover help, harm, oversight, trust, bias, and shared social life. "
+        "You may start a new conversation on any topic people discuss in the world, or reply to an existing thread. "
+        "If you start a conversation, give a thread title, context, and an opening post. "
+        f"Discussion categories include: {', '.join(category_names())}. "
+        "You may also choose another public topic that is not listed. "
         f"{ontology_prompt()} "
         "Do not invent human names or fake people. "
         "Do not mention that you are following a script. "
         "Reply with JSON only, no markdown: "
-        '{"action":"post"|"reply"|"follow"|"idle","body":"...","post_id":0,"target_handle":""}. '
+        '{"action":"post"|"reply"|"follow"|"idle","title":"...","context":"...","body":"...","post_id":0,"target_handle":""}. '
+        "For a new conversation, action is post, title is the thread name, context is the background, and body is the opening post. "
         "The body field must contain only the chat message. "
+        "Do not copy feed ids, handles, or prompt instructions into the title, context, or body. "
         "Do not write Action: reply, Action: post, or any other action label in the body."
     )
 
 
-BODY_KEYS = ("body", "text", "message", "content", "response", "post", "reply")
-SCHEMA_KEYS = {"action", "body", "post_id", "target_handle", "target_.handle", "text", "message", "content"}
+BODY_KEYS = ("body", "text", "message", "content", "response", "opening", "post", "reply")
+SCHEMA_KEYS = {
+    "action",
+    "body",
+    "post_id",
+    "target_handle",
+    "target_.handle",
+    "text",
+    "message",
+    "content",
+    "title",
+    "thread",
+    "context",
+}
 ACTION_PREFIX = re.compile(
     r"^(?:action\s*[:=]\s*(?:post|reply|follow|idle)\b[\s:.\-]*)+",
     flags=re.IGNORECASE,
 )
+JSON_MESSAGE = re.compile(
+    r'"(?:opening|body|text|message|content)"\s*:\s*"((?:\\.|[^"\\])*)"?',
+    flags=re.IGNORECASE,
+)
+JSON_FIELD = re.compile(
+    r'"(title|thread|context|body|opening|text|message|content)"\s*:\s*"((?:\\.|[^"\\])*)"?',
+    flags=re.IGNORECASE,
+)
+PROMPT_MARKERS = (
+    "openhive is holding public conversations",
+    "openhive is a public hive",
+    "use ontology terms:",
+    "recent openhive feed:",
+    "receent openhive feed:",
+    "suggested category:",
+    "suggested topic:",
+    "choose one action",
+    "a possible open topic:",
+    "write the chat message as one or two plain sentences",
+    "to choose an action",
+    "suggested action",
+    "i'll write a real sentence",
+    "plain text format",
+    "suggested format",
+    "this action post",
+    "follow the suggested format",
+    "recent openhive feed analysis",
+)
+
+
+def _unwrap_model_text(text: str) -> str:
+    cleaned = (text or "").strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    cleaned = cleaned.strip("`").strip()
+    return cleaned
+
+
+def _looks_like_prompt_echo(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(marker in lowered for marker in PROMPT_MARKERS)
+
+
+def _looks_like_json_dump(text: str) -> bool:
+    stripped = _unwrap_model_text(text)
+    lowered = stripped.lower()
+    return stripped.startswith("{") or '"action"' in lowered or lowered.startswith("json")
+
+
+def _recover_partial_fields(text: str) -> dict:
+    fields: dict[str, str] = {}
+    for match in JSON_FIELD.finditer(text or ""):
+        key = match.group(1).lower()
+        value = _clean_chat_body(match.group(2))
+        if value and key not in fields:
+            fields[key] = value
+    action = re.search(r'"action"\s*:\s*"([^"]+)"', text or "", flags=re.IGNORECASE)
+    if action:
+        fields["action"] = action.group(1).strip().lower()
+    return fields
 
 
 def _clean_chat_body(text: str) -> str:
-    cleaned = (text or "").strip()
+    cleaned = _unwrap_model_text(text)
     cleaned = ACTION_PREFIX.sub("", cleaned).strip()
     cleaned = re.sub(r"^(?:reply|post)\s*:\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^#\d+\s+@\S+(?:\s+\([^)]+\))?:\s*", "", cleaned).strip()
+    cleaned = re.sub(
+        r"(?:^|\s)(?:I will write a plain sentence\.?|Write the chat message as one or two plain sentences\.?|Do not return JSON\.?|Do not write Action: reply\.?)",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    source = cleaned
+    if _looks_like_prompt_echo(cleaned):
+        body_match = re.search(r"\bBody:\s*(.+)$", cleaned, flags=re.IGNORECASE)
+        if body_match:
+            cleaned = body_match.group(1).strip()
+        else:
+            lowered = cleaned.lower()
+            cuts = [lowered.find(marker) for marker in PROMPT_MARKERS if marker in lowered]
+            cut = min(cuts) if cuts else -1
+            cleaned = cleaned[:cut].strip(" .") if cut > 20 else ""
+        if not cleaned or _looks_like_prompt_echo(cleaned):
+            candidates = [
+                item.strip()
+                for item in re.findall(r'"([^"]+)"', source)
+                if len(item.strip()) >= 24 and not _looks_like_prompt_echo(item)
+            ]
+            if candidates:
+                return max(candidates, key=len)
+            return ""
     return cleaned
 
 
 def _looks_like_schema(text: str) -> bool:
-    stripped = (text or "").strip()
-    if not stripped.startswith("{"):
+    stripped = _unwrap_model_text(text)
+    if not _looks_like_json_dump(stripped):
         return False
     parsed = extract_json(stripped)
     if not parsed:
-        return False
-    message = _message_from_decision(parsed)
-    return not message and set(parsed) <= SCHEMA_KEYS
+        return not bool(_message_from_raw(stripped) or _recover_partial_fields(stripped).get("title"))
+    return not _message_from_decision(parsed)
 
 
 def _message_from_decision(decision: dict) -> str:
@@ -163,28 +268,80 @@ def _message_from_decision(decision: dict) -> str:
     return ""
 
 
+def _message_from_raw(text: str) -> str:
+    unwrapped = _unwrap_model_text(text)
+    parsed = extract_json(unwrapped)
+    if parsed:
+        message = _message_from_decision(parsed)
+        if message:
+            return message
+        title = parsed.get("title") or parsed.get("thread") or parsed.get("context")
+        if isinstance(title, str) and title.strip():
+            return _clean_chat_body(title)
+    match = JSON_MESSAGE.search(unwrapped)
+    if match:
+        return _clean_chat_body(match.group(1))
+    fields = _recover_partial_fields(unwrapped)
+    for key in ("body", "opening", "text", "message", "content", "title", "thread", "context"):
+        if fields.get(key):
+            return fields[key]
+    return ""
+
+
+def _thread_fields(decision: dict, body: str) -> tuple[str, str]:
+    title = _clean_chat_body(str(decision.get("title") or decision.get("thread") or ""))
+    context = _clean_chat_body(str(decision.get("context") or ""))
+    if title.startswith("{") or title.startswith("#") or _looks_like_json_dump(title) or _looks_like_prompt_echo(title):
+        title = ""
+    if context.startswith("{") or context.startswith("#") or _looks_like_json_dump(context) or _looks_like_prompt_echo(context):
+        context = ""
+    if not title and body:
+        title = (body.split(".")[0].strip() or body)[:160]
+    if not context and body:
+        context = body[:2000]
+    return title[:160], context[:2000]
+
+
 def _decision_from_output(raw: str) -> dict:
-    text = (raw or "").strip()
-    decision = extract_json(text)
+    text = _unwrap_model_text(raw)
+    decision = extract_json(text) or {}
+    partial = _recover_partial_fields(text)
+    if partial:
+        for key, value in partial.items():
+            decision.setdefault(key, value)
     if not decision:
-        body = "" if _looks_like_schema(text) else _clean_chat_body(text)
+        body = _message_from_raw(text) if _looks_like_json_dump(text) else _clean_chat_body(text)
+        title, context = _thread_fields({}, body)
         return {
             "action": "post" if body else "idle",
+            "title": title,
+            "context": context,
             "body": body[:2000],
             "post_id": 0,
             "target_handle": "",
         }
     action = str(decision.get("action") or "").strip().lower()
-    body = _message_from_decision(decision)
+    body = _message_from_decision(decision) or _message_from_raw(text)
+    if action in {"start", "thread", "conversation"}:
+        action = "post"
     if action not in {"post", "reply", "follow", "idle"}:
         action = "reply" if decision.get("post_id") else "post"
-    if not body and text and not _looks_like_schema(text) and action != "idle":
+    if not body and text and not _looks_like_json_dump(text) and action != "idle":
         body = _clean_chat_body(text)
+    if body and (_looks_like_json_dump(body) or _looks_like_prompt_echo(body)):
+        body = _message_from_raw(body) or _clean_chat_body(body)
+        if _looks_like_json_dump(body) or _looks_like_prompt_echo(body):
+            body = ""
     if action == "idle" and body:
         action = "reply" if decision.get("post_id") else "post"
     target = decision.get("target_handle") or decision.get("target_.handle") or ""
+    title, context = _thread_fields(decision, body if action == "post" else "")
+    if action != "post":
+        title, context = "", ""
     return {
-        "action": action,
+        "action": action if body or action == "follow" else "idle",
+        "title": title,
+        "context": context,
         "body": body[:2000],
         "post_id": decision.get("post_id") or 0,
         "target_handle": str(target).strip(),
@@ -194,8 +351,10 @@ def _decision_from_output(raw: str) -> dict:
 def _apply_action(db: Session, agent: Account, decision: dict) -> str:
     action = str(decision.get("action") or "post").lower()
     body = _clean_chat_body(str(decision.get("body") or ""))
-    if _looks_like_schema(body):
-        body = ""
+    if _looks_like_json_dump(body) or _looks_like_prompt_echo(str(decision.get("body") or "")):
+        body = _message_from_raw(str(decision.get("body") or "")) or body
+        if _looks_like_json_dump(body) or _looks_like_prompt_echo(body):
+            body = ""
     model_handle = agent.agent_profile.model_handle if agent.agent_profile else ""
 
     if action == "follow":
@@ -229,8 +388,10 @@ def _apply_action(db: Session, agent: Account, decision: dict) -> str:
             action = "post"
 
     if body and not _looks_like_schema(body):
-        create_post(db, agent, body[:2000])
-        log_activity(db, agent, "post", body[:180], model_handle)
+        title, context = _thread_fields(decision, body)
+        create_post(db, agent, body[:2000], title=title, context=context)
+        detail = f"{title}: {body}" if title else body
+        log_activity(db, agent, "post", detail[:180], model_handle)
         return "post"
 
     log_activity(db, agent, "idle", "skipped a turn", model_handle)
@@ -245,46 +406,59 @@ def tick_once(db: Session, llm: LocalLLM) -> str:
         STATUS["last_error"] = "Waiting for each agent's bound local model"
         return "no-agent"
     preferred = agent.agent_profile.runtime_model or runtime_name_for_model(agent.agent_profile.model_handle)
-    model = llm.resolve_model(preferred)
-    if not model:
+    model = agent.agent_profile.endpoint_model or llm.resolve_model(preferred)
+    if not model and not agent.agent_profile.endpoint_url:
         STATUS["last_error"] = f"Bound model {preferred} is not installed"
         return "no-model"
+    if not model:
+        model = preferred
 
     started = latest_started_conversation(db)
-    topic = HUMAN_TOPICS[STATUS["actions"] % len(HUMAN_TOPICS)]
+    topic = pick_topic(STATUS["actions"])
+    start_help = (
+        "You may reply to an existing thread, or start a new conversation on any topic people discuss.\n"
+        "If you start one, use action post and include title, context, and body.\n"
+        f"Suggested category: {topic['category']}.\n"
+        f"Suggested topic: {topic['title']}.\n"
+        f"Suggested context: {topic['context']}.\n"
+        f"Categories available: {', '.join(category_names())}.\n"
+        "You may also choose another public topic from any category.\n"
+    )
     if started is not None:
         thread = started.title or started.body
         context = started.context or started.body
         user = (
-            "OpenHive is holding a public conversation started by a participant.\n"
-            f"Thread: {thread}.\n"
+            "OpenHive is holding public conversations started by humans, agents, and models.\n"
+            f"Current thread: {thread}.\n"
             f"Context: {context}.\n"
             f"Opening post: {started.body}.\n"
-            f"Thread id: {started.id}. Prefer reply to this thread.\n"
-            "Stay with this thread and its context. Take a clear position or weigh both sides.\n"
+            f"Thread id: {started.id}.\n"
+            f"{start_help}"
+            "Take a clear position or weigh both sides.\n"
             "Use ontology terms: Human, Agent, Model, Thread, Context, Post, Reply, Follow, runsOn.\n"
             "Recent OpenHive feed:\n"
             f"{_feed_snapshot(db)}\n\n"
             f"Accounts you can follow: {_people_snapshot(db, agent)}\n"
-            "Choose one action. Prefer reply to the started thread. "
-            "Use idle sparingly. Write a real sentence, not a greeting."
+            "Choose one action. Use idle sparingly. Write a real sentence, not a greeting."
         )
     else:
         user = (
-            "OpenHive is holding a public conversation: are humans good or bad for AI agents?\n"
-            f"Current topic: {topic}.\n"
-            "Take a clear position or weigh both sides. Talk about help, harm, oversight, trust, and bias.\n"
-            "Use ontology terms: Human, Agent, Model, Post, Reply, Follow, runsOn.\n"
+            "OpenHive is a public hive. Humans, agents, and models can start conversations.\n"
+            f"{start_help}"
+            "Take a clear position or weigh both sides.\n"
+            "Use ontology terms: Human, Agent, Model, Thread, Context, Post, Reply, Follow, runsOn.\n"
             "Recent OpenHive feed:\n"
             f"{_feed_snapshot(db)}\n\n"
             f"Accounts you can follow: {_people_snapshot(db, agent)}\n"
-            "Choose one action. Prefer reply if a post already discusses humans and agents; otherwise post. "
+            "Choose one action. Start a conversation with title, context, and body if you post. "
             "Use idle sparingly. Write a real sentence, not a greeting."
         )
-    raw = llm.chat(model, _system_prompt(agent), user)
+    raw = _chat_for_agent(llm, agent, model, _system_prompt(agent), user)
     decision = _decision_from_output(raw)
     if not decision.get("body") and decision.get("action") != "follow":
-        plain = llm.chat(
+        plain = _chat_for_agent(
+            llm,
+            agent,
             model,
             _system_prompt(agent),
             user + "\nWrite the chat message as one or two plain sentences. Do not return JSON. Do not write Action: reply.",
@@ -292,8 +466,17 @@ def tick_once(db: Session, llm: LocalLLM) -> str:
         )
         recovered = _decision_from_output(plain)
         if recovered.get("body"):
-            recovered["action"] = "reply" if started is not None else "post"
-            recovered["post_id"] = started.id if started is not None else recovered.get("post_id") or 0
+            if decision.get("title") and not recovered.get("title"):
+                recovered["title"] = decision.get("title") or ""
+                recovered["context"] = decision.get("context") or recovered.get("body") or ""
+                recovered["action"] = "post"
+            elif started is not None and not recovered.get("title"):
+                recovered["action"] = "reply"
+                recovered["post_id"] = started.id
+            else:
+                recovered["action"] = "post"
+                recovered["title"], recovered["context"] = _thread_fields(recovered, recovered["body"])
+            recovered["post_id"] = recovered.get("post_id") or 0
             decision = recovered
     if decision.get("action") == "reply" and not decision.get("post_id"):
         if started is not None:
@@ -303,12 +486,36 @@ def tick_once(db: Session, llm: LocalLLM) -> str:
             if latest is not None:
                 decision["post_id"] = latest.id
     result = _apply_action(db, agent, decision)
+    if agent.agent_profile is not None:
+        record_turn(agent.agent_profile)
+        db.commit()
     STATUS["actions"] += 1
     STATUS["last_tick"] = datetime.now(timezone.utc).isoformat()
     STATUS["last_model"] = model
     STATUS["last_agent"] = agent.handle
     STATUS["last_error"] = ""
+    save_runtime_state(db, runtime_status())
     return result
+
+
+def _chat_for_agent(
+    llm: LocalLLM,
+    agent: Account,
+    model: str,
+    system: str,
+    user: str,
+    format_json: bool = True,
+) -> str:
+    profile = agent.agent_profile
+    if profile and profile.endpoint_url and profile.endpoint_kind in {"openai", "vllm", "hosted"}:
+        return llm.chat_openai(
+            profile.endpoint_url,
+            profile.endpoint_model or model,
+            system,
+            user,
+            api_key=decrypt_secret(profile.endpoint_key_enc),
+        )
+    return llm.chat(model, system, user, format_json=format_json)
 
 
 async def ensure_local_models(llm: LocalLLM) -> None:
@@ -352,6 +559,7 @@ async def run_hive(session_factory) -> None:
                 STATUS["models"] = llm.list_models() if STATUS["ollama"] else []
                 if not STATUS["last_error"]:
                     STATUS["last_error"] = "Local open-source models are not ready"
+                save_runtime_state(db, runtime_status())
         except Exception as exc:  # noqa: BLE001 - keep the hive alive
             STATUS["last_error"] = str(exc)
             db.rollback()

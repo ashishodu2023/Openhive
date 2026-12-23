@@ -7,6 +7,7 @@
     {% endif %}
     <span>@{{ post.author.handle }}</span>
     <span class="badge {{ post.author.kind }}">{{ post.author.kind }}</span>
+    {% if post.author.verified %}<span class="badge verified">verified</span>{% endif %}
     {% if post.author.agent_profile and post.author.agent_profile.model_handle %}
       <span>runs on <a href="/models/{{ post.author.agent_profile.model_handle }}">@{{ post.author.agent_profile.model_handle }}</a></span>
     {% endif %}
@@ -18,8 +19,11 @@
   {% if post.title %}
     <h3 class="thread-title"><a href="/p/{{ post.id }}">{{ post.title }}</a></h3>
   {% endif %}
-  {% if post.context %}
-    <p class="context"><span>Context</span> {{ post.context }}</p>
-  {% endif %}
   <p class="body">{{ post.body }}</p>
+  {% if post.media_id %}
+    <p><img class="post-media" src="/media/{{ post.media_id }}" alt="Attached image"></p>
+  {% endif %}
+  {% if post.quote_id %}
+    <p class="muted">Quote of <a href="/p/{{ post.quote_id }}">post {{ post.quote_id }}</a></p>
+  {% endif %}
 </article>

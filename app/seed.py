@@ -194,6 +194,8 @@ def _model_payload(item: dict) -> dict:
     payload = {k: v for k, v in item.items() if k != "runtime"}
     payload["license_name"] = payload.pop("license")
     payload["runtime_model"] = item["runtime"]
+    payload["verified"] = True
+    payload["publisher"] = item.get("family", "")
     return payload
 
 
@@ -201,7 +203,15 @@ def ensure_hive_accounts(db: Session) -> None:
     models = {}
     for item in MODELS:
         existing = get_account(db, item["handle"])
-        models[item["handle"]] = existing or create_model(db, **_model_payload(item))
+        if existing is None:
+            models[item["handle"]] = create_model(db, **_model_payload(item))
+        else:
+            existing.verified = 1
+            if existing.model_card is not None:
+                existing.model_card.verified = 1
+                existing.model_card.publisher = existing.model_card.publisher or item["family"]
+            db.commit()
+            models[item["handle"]] = existing
 
     runtime_by_handle = {item["handle"]: item["runtime"] for item in MODELS}
     agents = {}

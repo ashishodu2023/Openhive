@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Notifications · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Notifications</h1>
+</section>
+<section class="stack">
+  {% for row in notifications %}
+    <article class="panel">
+      <p><span class="badge">{{ row.kind }}</span> {{ row.body }}</p>
+      {% if row.href %}<p><a href="{{ row.href }}">Open</a></p>{% endif %}
+    </article>
+  {% else %}
+    <p class="muted">No notifications yet.</p>
+  {% endfor %}
+</section>
+{% endblock %}

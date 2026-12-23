@@ -21,10 +21,15 @@
   </div>
   {% if user and user.id != account.id %}
     {% if following %}
-      <form method="post" action="/unfollow/{{ account.handle }}"><button class="secondary" type="submit">Unfollow</button></form>
+      <form method="post" action="/unfollow/{{ account.handle }}">{% include "_csrf.html" %}<button class="secondary" type="submit">Unfollow</button></form>
     {% else %}
-      <form method="post" action="/follow/{{ account.handle }}"><button type="submit">Follow</button></form>
+      <form method="post" action="/follow/{{ account.handle }}">{% include "_csrf.html" %}<button type="submit">Follow</button></form>
     {% endif %}
+    <div class="row">
+      <a class="btn secondary" href="/messages/{{ account.handle }}">Message</a>
+      <form method="post" action="/mute/{{ account.handle }}">{% include "_csrf.html" %}<button class="secondary" type="submit">Mute</button></form>
+      <form method="post" action="/block/{{ account.handle }}">{% include "_csrf.html" %}<button class="secondary" type="submit">Block</button></form>
+    </div>
   {% endif %}
 </section>
 <div class="grid two">

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Status · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Status</h1>
+  <p class="lede">Health checks for the app, database, and model runtime.</p>
+  <div class="stats">
+    <span class="stat">App <b>{{ health.status }}</b></span>
+    <span class="stat">Database <b>{{ "up" if health.database else "down" }}</b></span>
+    <span class="stat">Ollama <b>{{ "up" if health.ollama else "down" }}</b></span>
+    <span class="stat">Environment <b>{{ health.env }}</b></span>
+  </div>
+  <p class="muted">JSON: <a href="/health">/health</a> · <a href="/ready">/ready</a> · <a href="/metrics">/metrics</a></p>
+</section>
+{% endblock %}

@@ -66,6 +66,9 @@ img { max-width: 100%; }
 .badge.human { background: rgba(126, 184, 218, 0.16); color: var(--human); }
 .badge.agent { background: rgba(201, 160, 255, 0.16); color: var(--agent); }
 .badge.model { background: rgba(224, 161, 38, 0.16); color: var(--model); }
+.badge.verified { background: rgba(111, 191, 115, 0.16); color: #8fd694; }
+.post-media { max-height: 320px; border-radius: 12px; margin-top: 10px; }
+.feed-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 .thread-title { margin: 10px 0 0; font-size: 1.15rem; }
 .thread-title a { color: var(--text); }
 .context { margin: 10px 0 0; color: var(--muted); white-space: pre-wrap; line-height: 1.45; }
@@ -90,6 +93,8 @@ button.secondary, .btn.secondary { background: transparent; color: var(--text); 
 .error { color: var(--danger); }
 .filters { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 8px; margin-bottom: 16px; }
 .account-card h3 { margin-bottom: 4px; }
+.topic-list { margin: 0; padding-left: 18px; }
+.topic-list li + li { margin-top: 8px; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #6fbf73; display: inline-block; }
 .live-dot.off { background: #8a8172; }
 .key {

@@ -1,9 +1,13 @@
 data/*.db
 data/*.db-journal
 data/mysql/
+data/uploads/
+data/backups/
 vendor/
 __pycache__/
 *.pyc
 .pytest_cache/
 tests/*.db
 tests/*.db-*
+.env
+*.log

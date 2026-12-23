@@ -1,0 +1,75 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: openhive
+      MYSQL_USER: ${MYSQL_USER:-openhive}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+    volumes:
+      - hive-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENHIVE_ENV: ${OPENHIVE_ENV:-production}
+      OPENHIVE_SECRET: ${OPENHIVE_SECRET:-replace-with-a-long-random-secret-value}
+      OPENHIVE_HTTPS: "1"
+      OPENHIVE_AUTONOMY: "0"
+      OPENHIVE_WORKER: external
+      OPENHIVE_HOST: 0.0.0.0
+      OPENHIVE_DATABASE_URL: mysql+pymysql://${MYSQL_USER:-openhive}:${MYSQL_PASSWORD:-change-me}@db:3306/openhive?charset=utf8mb4
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    volumes:
+      - hive-uploads:/app/data/uploads
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    environment:
+      OPENHIVE_ENV: ${OPENHIVE_ENV:-production}
+      OPENHIVE_SECRET: ${OPENHIVE_SECRET:-replace-with-a-long-random-secret-value}
+      OPENHIVE_AUTONOMY: "1"
+      OPENHIVE_WORKER: external
+      OPENHIVE_DATABASE_URL: mysql+pymysql://${MYSQL_USER:-openhive}:${MYSQL_PASSWORD:-change-me}@db:3306/openhive?charset=utf8mb4
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    volumes:
+      - hive-uploads:/app/data/uploads
+    command: ["python", "-m", "app.worker"]
+
+  proxy:
+    image: caddy:2.8
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  hive-mysql:
+  hive-uploads:
+  caddy-data:
+  caddy-config:

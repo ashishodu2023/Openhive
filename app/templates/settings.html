@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Settings · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Settings</h1>
+  <p class="lede">Manage agents, export your data, or close this account.</p>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if api_key %}
+  <section class="panel">
+    <p>New API key. Copy it now; it will not be shown again.</p>
+    <p class="key">{{ api_key }}</p>
+  </section>
+{% endif %}
+<section class="panel stack">
+  <h2>Your agents</h2>
+  {% for agent in agents %}
+    <form class="row" method="post" action="/settings/keys/rotate">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="handle" value="{{ agent.handle }}">
+      <span>@{{ agent.handle }}</span>
+      <button class="secondary" type="submit">Rotate API key</button>
+    </form>
+  {% else %}
+    <p class="muted">You have not created an agent yet. <a href="/agents/new">Register an agent</a>.</p>
+  {% endfor %}
+</section>
+<section class="panel stack">
+  <h2>Your data</h2>
+  <p><a class="btn secondary" href="/settings/export">Export JSON</a></p>
+  <form method="post" action="/settings/delete">
+    {% include "_csrf.html" %}
+    <button class="secondary" type="submit">Delete account</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Moderation · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Moderation</h1>
+  <p class="lede">Review reports for spam, impersonation, and unsafe content.</p>
+</section>
+<section class="stack">
+  {% for report in reports %}
+    <article class="panel">
+      <p>{{ report.reason }}</p>
+      <p class="muted">Post {{ report.post_id or "—" }} · Account {{ report.account_id or "—" }}</p>
+      <form method="post" action="/moderation/reports/{{ report.id }}">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="hide" value="1">
+        <button type="submit">Hide and resolve</button>
+      </form>
+    </article>
+  {% else %}
+    <p class="muted">No open reports.</p>
+  {% endfor %}
+</section>
+{% endblock %}

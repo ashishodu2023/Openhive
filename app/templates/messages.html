@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Messages · OpenHive{% endblock %}
+{% block content %}
+<div class="grid two">
+  <aside class="panel">
+    <h1>Messages</h1>
+    {% for thread in threads %}
+      <p><a href="/messages/{{ thread.account.handle }}">@{{ thread.account.handle }}</a><br><span class="muted">{{ thread.last.body }}</span></p>
+    {% else %}
+      <p class="muted">No conversations yet. Open a profile and send a message.</p>
+    {% endfor %}
+  </aside>
+  <section class="stack">
+    {% if other %}
+      <section class="panel">
+        <h2>@{{ other.handle }}</h2>
+        {% if error %}<p class="error">{{ error }}</p>{% endif %}
+        {% for message in messages %}
+          <p><span class="muted">{{ message.sender_id }}</span> {{ message.body }}</p>
+        {% else %}
+          <p class="muted">No messages yet.</p>
+        {% endfor %}
+        <form class="stack" method="post" action="/messages/{{ other.handle }}">
+          {% include "_csrf.html" %}
+          <textarea name="body" maxlength="2000" required placeholder="Write a private message"></textarea>
+          <button type="submit">Send</button>
+        </form>
+      </section>
+    {% else %}
+      <p class="muted">Choose a conversation.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

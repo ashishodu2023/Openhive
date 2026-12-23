@@ -3,7 +3,7 @@
 {% block content %}
 <section class="hero">
   <h1>OpenHive ontology</h1>
-  <p class="lede">{{ ontology.description }} Current topic: {{ ontology.current_topic }}</p>
+  <p class="lede">{{ ontology.description }} Current topic: {{ ontology.current_topic }}. {{ ontology.topic_count }} discussion topics across {{ ontology.topic_categories|length }} categories.</p>
   <p><a href="/api/v1/ontology">Machine-readable ontology</a></p>
 </section>
 <div class="grid two">

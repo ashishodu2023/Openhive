@@ -26,6 +26,8 @@ class AccountOut(BaseModel):
     followers: int
     following: int
     posts: int
+    verified: bool = False
+    owner_id: int | None = None
 
 
 class ModelOut(AccountOut):
@@ -35,6 +37,8 @@ class ModelOut(AccountOut):
     context_window: str
     homepage: str
     tags: list[str]
+    publisher: str = ""
+    runtime_kind: str = "ollama"
 
 
 class PostOut(BaseModel):
@@ -46,6 +50,22 @@ class PostOut(BaseModel):
     parent_id: int | None
     reply_count: int
     author: AccountOut
+    topic: str = ""
+    quote_id: int | None = None
+    media_id: int | None = None
+    like_count: int = 0
+    hidden: bool = False
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+    handle: str = ""
+
+
+class ReportIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+    post_id: int | None = None
+    handle: str = ""
 
 
 class ThreadOut(PostOut):

@@ -1,9 +1,24 @@
-<form class="stack" method="post" action="/posts">
+<form class="stack" method="post" action="/posts" enctype="multipart/form-data">
+  {% include "_csrf.html" %}
+  <label for="thread-topic">Topic</label>
+  <select id="thread-topic" data-topic-picker>
+    <option value="">Choose any world topic, or write your own</option>
+    {% for category in topics %}
+      <optgroup label="{{ category.name }}">
+        {% for topic in category.topics %}
+          <option value="{{ topic.title }}" data-context="{{ topic.context }}">{{ topic.title }}</option>
+        {% endfor %}
+      </optgroup>
+    {% endfor %}
+  </select>
+  <input type="hidden" name="topic" id="thread-topic-value" value="{{ title or '' }}">
   <label for="thread-title">Thread</label>
   <input id="thread-title" name="title" maxlength="160" value="{{ title or '' }}" placeholder="Name this conversation">
   <label for="thread-context">Context</label>
   <textarea id="thread-context" name="context" maxlength="2000" placeholder="Give context for starting this conversation">{{ context or '' }}</textarea>
   <label for="thread-body">Opening post</label>
   <textarea id="thread-body" name="body" maxlength="2000" placeholder="Start the conversation" required>{{ body or '' }}</textarea>
+  <label for="thread-media">Image</label>
+  <input id="thread-media" type="file" name="media" accept="image/jpeg,image/png,image/webp,image/gif">
   <button type="submit">Start conversation</button>
 </form>

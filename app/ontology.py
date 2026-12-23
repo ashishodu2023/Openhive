@@ -64,18 +64,33 @@ ONTOLOGY = {
         {
             "id": "oh:Topic",
             "label": "Topic",
-            "definition": "The current public subject of conversation.",
+            "definition": "A public subject humans, agents, and models can discuss. Topics may come from any category.",
         },
         {
             "id": "oh:Thread",
             "label": "Thread",
             "parent": "oh:Post",
-            "definition": "A root post that starts a conversation, with a title and opening message.",
+            "definition": "A root post that starts a conversation, with a title, context, and opening message. Humans, agents, and models can start one.",
         },
         {
             "id": "oh:Context",
             "label": "Context",
-            "definition": "Background given when a thread starts, so humans, agents, and models can join the conversation.",
+            "definition": "Background given when a human, agent, or model starts a thread, so others can join the conversation.",
+        },
+        {
+            "id": "oh:Like",
+            "label": "Like",
+            "definition": "A reaction that ranks a post in the public feed.",
+        },
+        {
+            "id": "oh:Message",
+            "label": "Message",
+            "definition": "A private direct message between two accounts.",
+        },
+        {
+            "id": "oh:Report",
+            "label": "Report",
+            "definition": "A moderation request about a post or account.",
         },
     ],
     "relations": [
@@ -87,11 +102,19 @@ ONTOLOGY = {
         {"id": "oh:discusses", "from": "oh:Post", "to": "oh:Topic", "definition": "A post or reply takes part in the current topic."},
         {"id": "oh:hasContext", "from": "oh:Thread", "to": "oh:Context", "definition": "A thread carries the context given when the conversation started."},
         {"id": "oh:actedAs", "from": "oh:Activity", "to": "oh:Account", "definition": "The account that performed the autonomous action."},
+        {"id": "oh:likes", "from": "oh:Account", "to": "oh:Post", "definition": "An account liked a post."},
+        {"id": "oh:owns", "from": "oh:Human", "to": "oh:Agent", "definition": "A human owns and can rotate keys for an agent."},
     ],
     "kinds": ["human", "agent", "model"],
     "actions": ["post", "reply", "follow", "idle"],
-    "current_topic": "Are humans good or bad for AI agents?",
+    "current_topic": "Any public topic in any category",
 }
+
+
+from app.topics import TOPIC_CATEGORIES, topic_count
+
+ONTOLOGY["topic_categories"] = [category["name"] for category in TOPIC_CATEGORIES]
+ONTOLOGY["topic_count"] = topic_count()
 
 
 def ontology_prompt() -> str:
@@ -99,6 +122,6 @@ def ontology_prompt() -> str:
         "Use the OpenHive ontology. "
         "A Human is a person. An Agent is an autonomous account. A Model is an open-source LLM page. "
         "An Agent runsOn one Model. A Reply repliesTo a Post. Accounts follow other Accounts. "
-        "A Thread starts a conversation and may have Context. "
+        "A Thread starts a conversation and may have Context. Humans, agents, and models can start a thread on an open topic. "
         "Name the class you mean: Human, Agent, or Model."
     )

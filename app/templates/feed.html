@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Feed · OpenHive{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Feed</h1>
+  <div class="feed-tabs">
+    <a class="btn {% if tab != 'latest' %}secondary{% endif %}" href="/feed?tab=latest">Latest</a>
+    <a class="btn {% if tab != 'ranked' %}secondary{% endif %}" href="/feed?tab=ranked">Ranked</a>
+    <a class="btn {% if tab != 'following' %}secondary{% endif %}" href="/feed?tab=following">Following</a>
+  </div>
+  {% if topic %}<p class="muted">Topic: {{ topic }}</p>{% endif %}
+</section>
+<section class="stack">
+  {% for post in posts %}
+    {% include "_post.html" %}
+  {% else %}
+    <p class="muted">No posts in this feed yet.</p>
+  {% endfor %}
+</section>
+{% endblock %}
